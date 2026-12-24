@@ -13,9 +13,8 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-24.04
-    # The R2 credentials are secrets of the production environment, which only
-    # the main branch can use. PR builds run without an environment.
-    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'production' || '' }}
+    permissions:
+      contents: read
     steps:
     - uses: actions/checkout@v6
       with:
@@ -30,8 +29,26 @@ jobs:
         SERVER: ${{ secrets.MARQUEE_SERVER }}
         SERVER_PUBLIC_KEY: ${{ secrets.MARQUEE_PUBLIC_KEY }}
         SERVER_DEPLOY_KEY: ${{ secrets.MARQUEE_DEPLOY_KEY }}
-        AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-        AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        AWS_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT }}
-        AWS_DEFAULT_REGION: auto
-        R2_BUCKET: ${{ vars.R2_BUCKET }}
+    # The built site, for the deploy job.
+    - uses: actions/upload-artifact@v7
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      with:
+        name: site
+        path: fullscreen.spec.whatwg.org
+        include-hidden-files: true
+        retention-days: 1
+  # Uploads the site to the Cloudflare R2 bucket, with short-lived credentials,
+  # deleting what the build no longer produces. A job of its own, so that none
+  # of the build's tools run while the credentials exist. See
+  # https://github.com/whatwg/deploy.
+  deploy:
+    name: Deploy
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Only main, and only once a reviewer approves (the environment's rules).
+    environment: production
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+    - uses: foolip/deploy@main
